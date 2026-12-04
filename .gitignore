@@ -1,0 +1,13 @@
+.env
+infra/mosquitto/data/*
+!infra/mosquitto/data/.gitkeep
+infra/mosquitto/log/*
+!infra/mosquitto/log/.gitkeep
+
+# Python / Java / Node
+__pycache__/
+.venv/
+target/
+.idea/
+node_modules/
+dist/
