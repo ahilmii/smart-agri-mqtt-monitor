@@ -1,8 +1,10 @@
 package com.smartagri.backend.service;
 
+import com.smartagri.backend.event.SensorStatusChangedEvent;
 import com.smartagri.backend.event.TelemetryReceivedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
@@ -28,8 +30,16 @@ public class SensorStreamService {
         return client;
     }
 
+    @TransactionalEventListener(fallbackExecution = true)
+    public void onSensorStatusChanged(SensorStatusChangedEvent event) {
+        // Telemetry already emits its own update for the same reading.
+        if (!"TELEMETRY".equals(event.reason())) {
+            broadcastSensorUpdate();
+        }
+    }
+
     @EventListener(TelemetryReceivedEvent.class)
-    public void onTelemetryReceived() {
+    public void broadcastSensorUpdate() {
         for (SseEmitter client : clients) {
             send(client, "sensor-update");
         }
