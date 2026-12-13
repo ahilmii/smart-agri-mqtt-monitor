@@ -11,6 +11,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 @Slf4j
 @Service
@@ -18,6 +20,11 @@ import java.nio.charset.StandardCharsets;
 public class MqttSubscriberService implements MqttCallbackExtended {
 
     private final TelemetryProcessingService processingService;
+    private final ExecutorService subscribeExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "mqtt-subscribe-worker");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     @Value("${mqtt.broker-url}")
     private String brokerUrl;
@@ -54,19 +61,23 @@ public class MqttSubscriberService implements MqttCallbackExtended {
 
     @Override
     public void connectComplete(boolean reconnect, String serverURI) {
-        try {
-            mqttClient.subscribe(topicFilter, qos);
-            log.info("MQTT {} başarılı ({}). Abone olunan topic: {}",
-                reconnect ? "yeniden bağlantı" : "bağlantı", serverURI, topicFilter);
-        } catch (MqttException e) {
-            log.error("Topic abonelik hatası ({}): {}", topicFilter, e.getMessage());
-        }
+        subscribeExecutor.submit(() -> {
+            try {
+                if (mqttClient != null && mqttClient.isConnected()) {
+                    mqttClient.subscribe(topicFilter, qos);
+                    log.info("MQTT {} başarılı ({}). Abone olunan topic: {}",
+                            reconnect ? "yeniden bağlantı" : "bağlantı", serverURI, topicFilter);
+                }
+            } catch (MqttException e) {
+                log.error("Topic abonelik hatası ({}): {}", topicFilter, e.getMessage());
+            }
+        });
     }
 
     @Override
     public void connectionLost(Throwable cause) {
         log.warn("MQTT Broker bağlantısı koptu! Otomatik yeniden bağlanma devrede. Sebep: {}",
-            cause != null ? cause.getMessage() : "Bilinmiyor");
+                cause != null ? cause.getMessage() : "Bilinmiyor");
     }
 
     @Override
@@ -92,9 +103,12 @@ public class MqttSubscriberService implements MqttCallbackExtended {
 
     @PreDestroy
     public void stop() {
+        subscribeExecutor.shutdownNow();
         try {
-            if (mqttClient != null && mqttClient.isConnected()) {
-                mqttClient.disconnect();
+            if (mqttClient != null) {
+                if (mqttClient.isConnected()) {
+                    mqttClient.disconnect();
+                }
                 mqttClient.close();
             }
         } catch (MqttException e) {
